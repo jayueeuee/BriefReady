@@ -1,0 +1,197 @@
+/* BriefReady Clean SaaS Dashboard Stylesheet */
+
+:root {
+    --br-navy: #0F2744;
+    --br-navy-light: #1E3A5F;
+    --br-blue: #2563EB;
+    --br-blue-soft: #EFF6FF;
+    --br-bg: #FFFFFF;
+    --br-surface: #F8FAFC;
+    --br-border: #E2E8F0;
+    --br-text: #1E293B;
+    --br-muted: #64748B;
+    --br-green-bg: #DCFCE7;
+    --br-green-text: #166534;
+    --br-green-border: #86EFAC;
+    --br-amber-bg: #FEF3C7;
+    --br-amber-text: #92400E;
+    --br-amber-border: #FCD34D;
+    --br-red-bg: #FEE2E2;
+    --br-red-text: #991B1B;
+    --br-red-border: #FCA5A5;
+}
+
+.stApp {
+    background-color: var(--br-bg);
+    color: var(--br-text);
+}
+
+h1, h2, h3, h4 {
+    color: var(--br-navy) !important;
+    letter-spacing: -0.015em;
+}
+
+/* Top SaaS Hero & Section Cards */
+.br-hero {
+    background: linear-gradient(135deg, #F8FAFC 0%, #EFF6FF 100%);
+    border: 1px solid var(--br-border);
+    border-radius: 14px;
+    padding: 2.25rem 2rem;
+    margin-bottom: 1.5rem;
+}
+
+.br-hero-title {
+    font-size: 2.2rem;
+    font-weight: 700;
+    color: var(--br-navy);
+    margin: 0 0 0.6rem 0;
+    line-height: 1.2;
+}
+
+.br-hero-sub {
+    font-size: 1.05rem;
+    color: var(--br-muted);
+    max-width: 720px;
+    line-height: 1.6;
+    margin: 0;
+}
+
+.br-card {
+    background-color: #FFFFFF;
+    border: 1px solid var(--br-border);
+    border-radius: 12px;
+    padding: 1.25rem 1.35rem;
+    margin-bottom: 1rem;
+    box-shadow: 0 1px 2px rgba(15, 39, 68, 0.04);
+}
+
+.br-surface-card {
+    background-color: var(--br-surface);
+    border: 1px solid var(--br-border);
+    border-radius: 12px;
+    padding: 1.2rem 1.3rem;
+    margin-bottom: 1rem;
+}
+
+.br-metric-card {
+    background-color: #FFFFFF;
+    border: 1px solid var(--br-border);
+    border-radius: 12px;
+    padding: 1.1rem 1.2rem;
+    text-align: left;
+    box-shadow: 0 1px 2px rgba(15, 39, 68, 0.04);
+}
+
+.br-metric-label {
+    font-size: 0.82rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--br-muted);
+    margin-bottom: 0.35rem;
+}
+
+.br-metric-value {
+    font-size: 1.85rem;
+    font-weight: 700;
+    color: var(--br-navy);
+    line-height: 1.1;
+}
+
+/* Status Badges */
+.br-badge {
+    display: inline-block;
+    padding: 0.2rem 0.65rem;
+    font-size: 0.76rem;
+    font-weight: 600;
+    border-radius: 999px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    line-height: 1.4;
+}
+
+.br-badge-confirmed {
+    background-color: var(--br-green-bg);
+    color: var(--br-green-text);
+    border: 1px solid var(--br-green-border);
+}
+
+.br-badge-unclear {
+    background-color: var(--br-amber-bg);
+    color: var(--br-amber-text);
+    border: 1px solid var(--br-amber-border);
+}
+
+.br-badge-missing {
+    background-color: var(--br-red-bg);
+    color: var(--br-red-text);
+    border: 1px solid var(--br-red-border);
+}
+
+.br-badge-neutral {
+    background-color: #F1F5F9;
+    color: #334155;
+    border: 1px solid #CBD5E1;
+}
+
+.br-quote-box {
+    background-color: #F8FAFC;
+    border-left: 3px solid var(--br-blue);
+    padding: 0.65rem 0.9rem;
+    border-radius: 0 8px 8px 0;
+    font-style: italic;
+    color: #334155;
+    margin: 0.5rem 0;
+}
+
+.br-step-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background-color: var(--br-blue);
+    color: #FFFFFF;
+    font-weight: 700;
+    font-size: 0.85rem;
+    margin-bottom: 0.6rem;
+}
+
+.br-divider {
+    border-top: 1px solid var(--br-border);
+    margin: 1.25rem 0;
+}
+
+.br-char-count {
+    font-size: 0.84rem;
+    color: var(--br-muted);
+    text-align: right;
+    margin-top: -0.4rem;
+    margin-bottom: 0.75rem;
+}
+
+/* Primary Buttons */
+div.stButton > button[kind="primary"] {
+    background-color: var(--br-blue);
+    border-color: var(--br-blue);
+    color: #FFFFFF;
+    font-weight: 600;
+    border-radius: 8px;
+}
+
+div.stButton > button[kind="secondary"] {
+    border-color: var(--br-border);
+    color: var(--br-navy);
+    font-weight: 600;
+    border-radius: 8px;
+}
+
+@media (max-width: 768px) {
+    .br-hero {
+        padding: 1.5rem 1.2rem;
+    }
+    .br-hero-title {
+        font-size: 1.65rem;
+    }
+}

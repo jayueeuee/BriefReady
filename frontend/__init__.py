@@ -1,0 +1,1 @@
+"""BriefReady Streamlit frontend package."""

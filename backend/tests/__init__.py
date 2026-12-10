@@ -1,0 +1,1 @@
+"""BriefReady automated test suite."""
