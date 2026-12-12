@@ -5,7 +5,7 @@ import logging
 
 from pydantic import ValidationError
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from backend.core.config import Settings, get_settings
 from backend.core.dependencies import get_owned_analysis
@@ -59,7 +59,49 @@ CRITICAL SECURITY & GROUNDING RULES:
    - Include ONLY confirmed deliverables explicitly requested by the client.
 6. For "client_questions":
    - Generate concise, specific, prioritized questions ("high", "medium", "low") tied directly to unclear or missing items. Never ask questions already answered in the request.
-7. Output ONLY valid JSON matching the requested schema."""
+7. Completeness: Extract ALL distinct confirmed, unclear, and missing requirements, ambiguous phrases, missing decisions, and client questions thoroughly — never stop after 1 item or omit missing/unclear items.
+8. Output ONLY a single valid JSON object matching this exact structure and field names:
+{
+  "project_title": "string or null",
+  "summary": "concise factual summary string",
+  "requirements": [
+    {
+      "requirement": "short clear requirement statement",
+      "category": "deliverable|feature|page_or_screen|technical_constraint|platform|date|budget|responsibility|content_asset|acceptance_criteria|dependency|other",
+      "status": "confirmed|unclear|missing",
+      "evidence_quote": "exact verbatim substring from <client_request> for confirmed/unclear, or null for missing",
+      "explanation": "why this status applies",
+      "clarification_needed": "specific question/detail needed if unclear/missing, or null if confirmed"
+    }
+  ],
+  "ambiguous_phrases": [
+    {"phrase": "exact verbatim vague phrase from <client_request>", "reason": "why vague", "clarification": "what to clarify"}
+  ],
+  "missing_decisions": [
+    {"decision": "missing project decision", "importance": "high|medium|low", "reason": "why it matters"}
+  ],
+  "client_questions": [
+    {"question": "specific question?", "priority": "high|medium|low", "reason": "why needed", "related_requirement": "related requirement"}
+  ],
+  "deliverables_checklist": [
+    {"title": "deliverable title", "description": "deliverable description", "source_requirement": "matching confirmed requirement"}
+  ],
+  "project_brief": {
+    "overview": "string",
+    "objectives": "string or To be confirmed",
+    "target_users": "string or To be confirmed",
+    "confirmed_scope": ["string"],
+    "functional_requirements": ["string"],
+    "technical_requirements": ["string"],
+    "deliverables": ["string"],
+    "responsibilities": ["string"],
+    "constraints": ["string"],
+    "timeline": "confirmed date/timeline string or To be confirmed",
+    "acceptance_criteria": ["string"],
+    "open_questions": ["string"],
+    "to_be_confirmed": ["string"]
+  }
+}"""
 
 
 def _build_user_prompt(original_request: str, project_title: str | None, feedback: str | None = None) -> str:
@@ -173,10 +215,12 @@ def run_ai_pipeline(
 
     last_error: Exception | None = None
 
-    for model_name in candidate_models:
+    for model_idx, model_name in enumerate(candidate_models):
+        is_last_model = model_idx == len(candidate_models) - 1
         validation_feedback: str | None = None
         for attempt in range(settings.hf_max_retries + 1):
             is_last_attempt_for_model = attempt == settings.hf_max_retries
+            is_final_overall_attempt = is_last_model and is_last_attempt_for_model
             try:
                 user_prompt = _build_user_prompt(original_request, project_title, validation_feedback)
                 model_resp = hf_client.generate_structured_json(
@@ -193,13 +237,23 @@ def run_ai_pipeline(
                     raw_dict["project_title"] = project_title
 
                 parsed_payload = AIAnalysisPayload.model_validate(raw_dict)
+                if not is_final_overall_attempt and (
+                    not parsed_payload.requirements
+                    or (not parsed_payload.client_questions and not parsed_payload.missing_decisions)
+                ):
+                    raise EvidenceValidationError(
+                        [
+                            "Analysis was incomplete. Populate 'requirements' (confirmed, unclear, missing), "
+                            "'missing_decisions', and 'client_questions' thoroughly."
+                        ]
+                    )
 
-                # Enforce strict evidence check on earlier attempts so LLM can self-correct;
-                # on final attempt, sanitize conservatively so valid grounded items still succeed.
+                # Sanitize conservatively on the first valid response so a single paraphrased quote
+                # is downgraded to UNCLEAR instead of burning extra LLM calls and rate-limit quota.
                 validated_reqs, _ = classify_requirements(
                     parsed_payload.requirements,
                     original_request,
-                    strict=not is_last_attempt_for_model,
+                    strict=False,
                 )
                 verified_ambiguous = detect_ambiguous_phrases(parsed_payload, original_request)
                 ordered_missing = identify_missing_information(parsed_payload)
@@ -363,9 +417,9 @@ def get_analysis_with_relations(analysis_id: int, user: User, db: Session) -> An
     stmt = (
         select(Analysis)
         .options(
-            joinedload(Analysis.requirements),
-            joinedload(Analysis.client_questions),
-            joinedload(Analysis.deliverables),
+            selectinload(Analysis.requirements),
+            selectinload(Analysis.client_questions),
+            selectinload(Analysis.deliverables),
             joinedload(Analysis.project_brief),
         )
         .where(Analysis.id == analysis_id, Analysis.user_id == user.id)
@@ -387,9 +441,9 @@ def list_user_analyses(
     stmt = (
         select(Analysis)
         .options(
-            joinedload(Analysis.requirements),
-            joinedload(Analysis.client_questions),
-            joinedload(Analysis.deliverables),
+            selectinload(Analysis.requirements),
+            selectinload(Analysis.client_questions),
+            selectinload(Analysis.deliverables),
         )
         .where(Analysis.user_id == user.id)
     )

@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import json
 import logging
 import re
+import time
 from typing import Any
 
 import httpx
@@ -65,7 +66,9 @@ def extract_json_object(raw_text: str) -> dict[str, Any]:
 
 
 class HuggingFaceClient:
-    """Client for Hugging Face Inference Providers OpenAI-compatible chat completions."""
+    """Client for OpenAI-compatible inference providers (Groq, OpenRouter, Hugging Face)."""
+
+    _unsupported_formats: dict[tuple[str, str], set[str]] = {}
 
     def __init__(self, settings: Settings | None = None) -> None:
         self.settings = settings or get_settings()
@@ -94,10 +97,11 @@ class HuggingFaceClient:
         json_schema: dict[str, Any],
         model_name: str | None = None,
     ) -> AIModelResponse:
-        """Call Hugging Face Router chat completions requesting structured JSON output."""
+        """Call the configured OpenAI-compatible chat completions endpoint requesting structured JSON output."""
+        provider_name, env_var_name = self.settings.ai_provider_info
         if not self.settings.is_hf_configured:
             raise AIServiceError(
-                "AI provider API key is not configured. Set OPENROUTER_API_KEY or HF_API_TOKEN in your .env file.",
+                f"{provider_name} API key is not configured. Set {env_var_name} in your .env file and restart the backend.",
                 status_code=503,
             )
 
@@ -132,36 +136,72 @@ class HuggingFaceClient:
             None,
         ]
 
+        unsupported = self._unsupported_formats.setdefault((endpoint, target_model), set())
+        active_formats = [
+            fmt
+            for fmt in response_formats
+            if fmt is None or fmt.get("type") not in unsupported
+        ]
+
         last_error: Exception | None = None
         timeout = httpx.Timeout(self.settings.hf_request_timeout_seconds)
 
         with httpx.Client(timeout=timeout) as client:
-            for fmt in response_formats:
+            for fmt in active_formats:
                 payload = dict(base_payload)
                 if fmt is not None:
                     payload["response_format"] = fmt
-                try:
-                    resp = client.post(endpoint, headers=headers, json=payload)
-                except httpx.TimeoutException as exc:
-                    logger.warning("HF request timed out for model=%s", target_model)
-                    raise AIServiceError(
-                        f"AI model '{target_model}' timed out after "
-                        f"{self.settings.hf_request_timeout_seconds}s.",
-                        status_code=504,
-                    ) from exc
-                except httpx.RequestError as exc:
-                    logger.warning("HF network error for model=%s: %s", target_model, type(exc).__name__)
-                    raise AIServiceError(
-                        "Could not reach Hugging Face Inference Providers. Please check network connectivity.",
-                        status_code=502,
-                    ) from exc
+                rate_limit_retried = False
+                while True:
+                    try:
+                        resp = client.post(endpoint, headers=headers, json=payload)
+                    except httpx.TimeoutException as exc:
+                        logger.warning("%s request timed out for model=%s", provider_name, target_model)
+                        raise AIServiceError(
+                            f"AI model '{target_model}' timed out after "
+                            f"{self.settings.hf_request_timeout_seconds}s.",
+                            status_code=504,
+                        ) from exc
+                    except httpx.RequestError as exc:
+                        logger.warning("%s network error for model=%s: %s", provider_name, target_model, type(exc).__name__)
+                        raise AIServiceError(
+                            f"Could not reach {provider_name} ({endpoint}). Please check network connectivity.",
+                            status_code=502,
+                        ) from exc
+
+                    if resp.status_code == 429 and not rate_limit_retried:
+                        detail = self._extract_error_detail(resp)
+                        resp_headers = getattr(resp, "headers", None) or {}
+                        retry_after_raw = resp_headers.get("retry-after") or resp_headers.get("Retry-After")
+                        is_size_limit = "too large" in detail.lower() or "exceed" in detail.lower()
+                        try:
+                            header_wait = float(retry_after_raw) if retry_after_raw is not None else 0.0
+                        except ValueError:
+                            header_wait = 0.0
+                        body_match = re.search(r"try again in\s+([\d.]+)s", detail, flags=re.IGNORECASE)
+                        body_wait = float(body_match.group(1)) if body_match else 0.0
+                        wait_seconds = max(header_wait, body_wait)
+                        if not is_size_limit and 0 < wait_seconds <= 25:
+                            logger.info(
+                                "%s rate limit for %s; waiting %.1fs before retry.",
+                                provider_name,
+                                target_model,
+                                wait_seconds + 0.5,
+                            )
+                            time.sleep(wait_seconds + 0.5)
+                            rate_limit_retried = True
+                            continue
+                    break
 
                 if resp.status_code in (400, 422) and fmt is not None:
-                    # Provider or model may not support this response_format mode; try next mode.
+                    # Provider or model may not support this response_format mode; remember and try next mode.
+                    fmt_type = str(fmt.get("type") or "")
+                    if fmt_type:
+                        unsupported.add(fmt_type)
                     logger.info(
                         "Model %s rejected response_format=%s (status %s); trying fallback format.",
                         target_model,
-                        fmt.get("type"),
+                        fmt_type,
                         resp.status_code,
                     )
                     last_error = AIServiceError(
@@ -170,29 +210,36 @@ class HuggingFaceClient:
                     continue
 
                 if resp.status_code == 401 or resp.status_code == 403:
+                    detail = self._extract_error_detail(resp)
+                    suffix = f" ({detail})" if detail else ""
                     raise AIServiceError(
-                        "Hugging Face authentication failed. Please verify HF_API_TOKEN permissions.",
+                        f"{provider_name} authentication failed{suffix}. "
+                        f"Please verify {env_var_name} in .env and restart the backend.",
                         status_code=502,
                     )
 
                 if resp.status_code == 402:
                     detail = self._extract_error_detail(resp)
                     msg = (
-                        f"Hugging Face Inference Providers credits required (HTTP 402): {detail}"
+                        f"{provider_name} credits required (HTTP 402): {detail}"
                         if detail
-                        else "Hugging Face Inference Providers requires pre-paid credits or a PRO subscription (HTTP 402)."
+                        else f"{provider_name} requires pre-paid credits or a PRO subscription (HTTP 402)."
                     )
                     raise AIServiceError(msg, status_code=402)
 
                 if resp.status_code == 429:
+                    detail = self._extract_error_detail(resp)
+                    suffix = f": {detail}" if detail else "."
                     raise AIServiceError(
-                        "Hugging Face rate limit reached. Please wait a moment and try again.",
+                        f"{provider_name} rate limit reached for '{target_model}'{suffix}",
                         status_code=503,
                     )
 
                 if resp.status_code >= 500:
+                    detail = self._extract_error_detail(resp)
+                    suffix = f": {detail}" if detail else "."
                     raise AIServiceError(
-                        f"Hugging Face provider error (HTTP {resp.status_code}) for model '{target_model}'.",
+                        f"{provider_name} provider error (HTTP {resp.status_code}) for model '{target_model}'{suffix}",
                         status_code=502,
                     )
 

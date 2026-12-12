@@ -129,8 +129,27 @@ class Settings(BaseSettings):
         )
 
     @property
+    def ai_provider_info(self) -> tuple[str, str]:
+        """Return (provider_display_name, expected_env_var) for the configured AI base URL."""
+        base = self.hf_api_base_url.lower()
+        if "groq.com" in base:
+            return "Groq", "GROQ_API_KEY"
+        if "openrouter.ai" in base:
+            return "OpenRouter", "OPENROUTER_API_KEY"
+        if "huggingface.co" in base:
+            return "Hugging Face", "HF_API_TOKEN"
+        return "AI Provider", "GROQ_API_KEY / OPENROUTER_API_KEY / HF_API_TOKEN"
+
+    @property
     def effective_ai_api_key(self) -> str:
-        """Return active AI provider key (Groq, OpenRouter, or Hugging Face)."""
+        """Return the API key matching the active AI base URL."""
+        base = self.hf_api_base_url.lower()
+        if "groq.com" in base:
+            return self.groq_api_key.strip()
+        if "openrouter.ai" in base:
+            return self.openrouter_api_key.strip()
+        if "huggingface.co" in base:
+            return self.hf_api_token.strip()
         return (
             self.groq_api_key.strip()
             or self.openrouter_api_key.strip()

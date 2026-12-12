@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ProjectBriefSchema(BaseModel):
@@ -21,6 +21,47 @@ class ProjectBriefSchema(BaseModel):
     acceptance_criteria: list[str] = Field(default_factory=list)
     open_questions: list[str] = Field(default_factory=list)
     to_be_confirmed: list[str] = Field(default_factory=list)
+
+    @field_validator("overview", "objectives", "target_users", "timeline", mode="before")
+    @classmethod
+    def normalize_text_field(cls, value: object) -> str:
+        if value is None:
+            return "To be confirmed"
+        if isinstance(value, list):
+            joined = "; ".join(str(v).strip() for v in value if str(v).strip())
+            return joined or "To be confirmed"
+        cleaned = str(value).strip()
+        return cleaned or "To be confirmed"
+
+    @field_validator(
+        "confirmed_scope",
+        "functional_requirements",
+        "technical_requirements",
+        "deliverables",
+        "responsibilities",
+        "constraints",
+        "acceptance_criteria",
+        "open_questions",
+        "to_be_confirmed",
+        mode="before",
+    )
+    @classmethod
+    def normalize_list_field(cls, value: object) -> list[str]:
+        if value is None:
+            return []
+        if isinstance(value, list):
+            return [str(item).strip() for item in value if str(item).strip()]
+        if isinstance(value, dict):
+            items: list[str] = []
+            for k, v in value.items():
+                v_str = str(v).strip()
+                if v_str and v_str.lower() not in ("to be confirmed", "tbc", "none", "n/a"):
+                    items.append(f"{k}: {v_str}")
+            return items
+        cleaned = str(value).strip()
+        if cleaned.lower() in ("", "to be confirmed", "tbc", "none", "n/a"):
+            return []
+        return [cleaned]
 
 
 class ProjectBriefResponse(BaseModel):

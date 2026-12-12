@@ -144,7 +144,7 @@ class AIAnalysisPayload(BaseModel):
     missing_decisions: list[MissingDecisionItem] = Field(default_factory=list)
     client_questions: list[ClientQuestionItem] = Field(default_factory=list)
     deliverables_checklist: list[DeliverableChecklistItem] = Field(default_factory=list)
-    project_brief: ProjectBriefSchema
+    project_brief: ProjectBriefSchema = Field(default_factory=ProjectBriefSchema)
 
 
 class CreateAnalysisRequest(BaseModel):

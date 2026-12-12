@@ -711,3 +711,62 @@ def test_case_4_clinic_appointment_booking_example() -> None:
     assert payload.project_brief.timeline == "15 January"
     assert len(payload.deliverables_checklist) == 2
     assert {p.phrase.lower() for p in payload.ambiguous_phrases} >= {"modern", "user-friendly"}
+
+
+def test_hf_client_surfaces_provider_specific_auth_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+    from backend.services.hf_client import HuggingFaceClient
+
+    class _MockResponse:
+        status_code = 401
+
+        @staticmethod
+        def json():
+            return {"error": {"message": "Invalid API Key"}}
+
+    class _MockClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, *args, **kwargs):
+            return _MockResponse()
+
+    monkeypatch.setattr(httpx, "Client", _MockClient)
+    groq_settings = Settings(
+        _env_file=None,
+        hf_api_base_url="https://api.groq.com/openai/v1",
+        groq_api_key="gsk_bad_key",
+    )
+    client = HuggingFaceClient(settings=groq_settings)
+    with pytest.raises(AIServiceError) as exc_info:
+        client.generate_structured_json(
+            system_prompt="sys",
+            user_prompt="user",
+            json_schema={"type": "object"},
+        )
+    assert exc_info.value.status_code == 502
+    assert "Groq authentication failed" in exc_info.value.message
+    assert "GROQ_API_KEY" in exc_info.value.message
+    assert "Invalid API Key" in exc_info.value.message
+
+
+def test_project_brief_schema_normalizes_string_and_dict_list_fields() -> None:
+    from backend.schemas.brief import ProjectBriefSchema
+
+    brief = ProjectBriefSchema.model_validate(
+        {
+            "overview": "Build a clinic portal.",
+            "responsibilities": {"client": "Provide branding", "developer": "To be confirmed"},
+            "acceptance_criteria": "To be confirmed",
+            "constraints": "Must use MySQL",
+        }
+    )
+    assert brief.responsibilities == ["client: Provide branding"]
+    assert brief.acceptance_criteria == []
+    assert brief.constraints == ["Must use MySQL"]
