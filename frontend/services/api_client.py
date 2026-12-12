@@ -49,7 +49,7 @@ class BriefReadyAPIClient:
         *,
         json: dict[str, Any] | None = None,
         params: dict[str, Any] | None = None,
-        timeout: int = 20,
+        timeout: int = 35,
         expect_bytes: bool = False,
     ) -> Any:
         url = f"{self.base_url}{path}"
@@ -92,7 +92,7 @@ class BriefReadyAPIClient:
 
     # --- Health ---
     def health(self) -> dict[str, Any]:
-        return self._request("GET", "/api/health", timeout=5)
+        return self._request("GET", "/api/health", timeout=20)
 
     # --- Auth ---
     def register(self, name: str, email: str, password: str) -> dict[str, Any]:
